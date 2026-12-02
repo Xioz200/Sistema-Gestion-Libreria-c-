@@ -1,110 +1,72 @@
-
-using System;
+﻿using System;
 using System.Collections.Generic;
-using System.Linq;
+using Microsoft.Data.Sqlite;
 
 public class PrestamoService
 {
-    private readonly List<Prestamo> prestamos = new List<Prestamo>();
+    private readonly IPrestamoRepository _repositorio;
 
-    // AGREGAR PRESTAMO
+    public PrestamoService(IPrestamoRepository repositorio)
+    {
+        _repositorio = repositorio;
+    }
+
     public void AgregarPrestamo(Prestamo prestamo)
     {
         if (prestamo == null)
             throw new ArgumentNullException(nameof(prestamo));
 
-        bool existe = prestamos.Any(
-            p => p.IdPrestamo == prestamo.IdPrestamo
-        );
+        if (string.IsNullOrWhiteSpace(prestamo.IdUsuario) ||
+            string.IsNullOrWhiteSpace(prestamo.IdLibro))
+            throw new ArgumentException("El documento y el ISBN son obligatorios.");
 
-        if (existe)
+        if (prestamo.FechaPrestamo == DateTime.MinValue ||
+            prestamo.FechaLimite == DateTime.MinValue ||
+            prestamo.FechaLimite < prestamo.FechaPrestamo)
+            throw new ArgumentException("Las fechas del préstamo no son válidas.");
+
+        try
+        {
+            prestamo.IdPrestamo = _repositorio.AgregarPrestamo(prestamo);
+            prestamo.Estado = EstadoPrestamo.Activo;
+        }
+        catch (SqliteException ex) when (ex.SqliteErrorCode == 19)
+        {
             throw new InvalidOperationException(
-                "Ya existe un préstamo con ese ID."
-            );
-
-        prestamos.Add(prestamo);
+                "No se pudo registrar el préstamo por una restricción de la base de datos.", ex);
+        }
     }
 
-    // ELIMINAR PRESTAMO
-    public bool EliminarPrestamo(int idPrestamo)
-    {
-        Prestamo? prestamo = BuscarPorId(idPrestamo);
+    public bool RegistrarDevolucion(int idPrestamo) =>
+        _repositorio.RegistrarDevolucion(idPrestamo, DateTime.Now);
 
-        if (prestamo == null)
-            return false;
+    public bool EliminarPrestamo(int idPrestamo) =>
+        _repositorio.EliminarPrestamo(idPrestamo);
 
-        return prestamos.Remove(prestamo);
-    }
+    public List<Prestamo> ObtenerTodos() =>
+        _repositorio.ObtenerTodos();
 
-    // OBTENER TODOS LOS PRESTAMOS
-    public List<Prestamo> ObtenerTodos()
-    {
-        return new List<Prestamo>(prestamos);
-    }
+    public Prestamo? BuscarPorId(int idPrestamo) =>
+        _repositorio.BuscarPorId(idPrestamo);
 
-    // BUSCAR POR ID
-    public Prestamo? BuscarPorId(int idPrestamo)
-    {
-        return prestamos.FirstOrDefault(
-            p => p.IdPrestamo == idPrestamo
-        );
-    }
+    public List<Prestamo> BuscarPorEstado(EstadoPrestamo estado) =>
+        _repositorio.BuscarPorEstado(estado);
 
-    // BUSCAR POR ESTADO
-    public List<Prestamo> BuscarPorEstado(EstadoPrestamo estado)
-    {
-        return prestamos.Where(
-            p => p.Estado == estado
-        ).ToList();
-    }
+    public List<Prestamo> OrdenarPorFechaLimite() =>
+        _repositorio.OrdenarPorFechaLimite();
 
-    // ORDENAR POR FECHA LIMITE
-    public List<Prestamo> OrdenarPorFechaLimite()
-    {
-        return prestamos.OrderBy(
-            p => p.FechaLimite
-        ).ToList();
-    }
+    public int ObtenerTotalPrestamos() =>
+        _repositorio.ObtenerTotalPrestamos();
 
-    // KPI: TOTAL DE PRESTAMOS
-    public int ObtenerTotalPrestamos()
-    {
-        return prestamos.Count;
-    }
+    public int ContarPrestamosActivos() =>
+        _repositorio.ContarPrestamosActivos();
 
-    // KPI: PRESTAMOS ACTIVOS
-    public int ContarPrestamosActivos()
-    {
-        return prestamos.Count(
-            p => p.Estado == EstadoPrestamo.Activo && !p.EstaVencido()
-        );
-    }
+    public int ContarPrestamosVencidos() =>
+        _repositorio.ContarPrestamosVencidos();
 
-    // KPI: PRESTAMOS VENCIDOS
-    public int ContarPrestamosVencidos()
-    {
-        return prestamos.Count(
-            p => p.Estado == EstadoPrestamo.Vencido ||
-                 (p.Estado == EstadoPrestamo.Activo && p.EstaVencido())
-        );
-    }
+    public int ContarPrestamosDevueltos() =>
+        _repositorio.ContarPrestamosDevueltos();
 
-    // KPI: PRESTAMOS DEVUELTOS
-    public int ContarPrestamosDevueltos()
-    {
-        return prestamos.Count(
-            p => p.Estado == EstadoPrestamo.Devuelto
-        );
-    }
-
-    // KPI: PROMEDIO DE DIAS DE PRESTAMO
-    public double ObtenerPromedioDiasPrestamo()
-    {
-        if (prestamos.Count == 0)
-            return 0;
-
-        return prestamos.Average(
-            p => p.DiasTranscurridos()
-        );
-    }
+    public double ObtenerPromedioDiasPrestamo() =>
+        _repositorio.ObtenerPromedioDiasPrestamo();
 }
