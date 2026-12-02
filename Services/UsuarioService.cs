@@ -1,118 +1,102 @@
 
-using System;
-using System.Collections.Generic;
-using System.Linq;
+using Microsoft.Data.Sqlite;
 
 public class UsuarioService
 {
-    // Colección dinámica que almacena los usuarios.
-    private readonly List<Usuario> usuarios = new List<Usuario>();
+    private readonly IUsuarioRepository _repositorio;
 
-    // ==========================================
-    // AGREGAR USUARIO
-    // ==========================================
+    public UsuarioService(IUsuarioRepository repositorio)
+    {
+        _repositorio = repositorio;
+    }
 
     public void AgregarUsuario(Usuario usuario)
     {
         if (usuario == null)
-        {
             throw new ArgumentNullException(nameof(usuario));
+
+        if (string.IsNullOrWhiteSpace(usuario.Documento))
+            throw new ArgumentException("El documento es obligatorio.");
+
+        if (string.IsNullOrWhiteSpace(usuario.Nombre))
+            throw new ArgumentException("El nombre es obligatorio.");
+
+        if (_repositorio.BuscarPorDocumento(usuario.Documento) != null)
+            throw new InvalidOperationException(
+                "Ya existe un usuario registrado con ese documento.");
+
+        try
+        {
+            _repositorio.Agregar(usuario);
         }
-
-        bool existe = usuarios.Any(
-            u => u.Documento.Equals(
-                usuario.Documento,
-                StringComparison.OrdinalIgnoreCase
-            )
-        );
-
-        if (existe)
+        catch (SqliteException ex) when (ex.SqliteErrorCode == 19)
         {
             throw new InvalidOperationException(
-                "Ya existe un usuario registrado con ese documento."
-            );
+                "No se pudo registrar el usuario: el documento ya existe o los datos no son válidos.", ex);
         }
-
-        usuarios.Add(usuario);
     }
 
-    // ==========================================
-    // ELIMINAR USUARIO
-    // ==========================================
+    public bool ActualizarUsuario(Usuario usuario)
+    {
+        if (usuario == null)
+            throw new ArgumentNullException(nameof(usuario));
+
+        try
+        {
+            return _repositorio.Actualizar(usuario);
+        }
+        catch (SqliteException ex) when (ex.SqliteErrorCode == 19)
+        {
+            throw new InvalidOperationException(
+                "No se pudo actualizar el usuario.", ex);
+        }
+    }
 
     public bool EliminarUsuario(string documento)
     {
-        Usuario? usuario = BuscarPorDocumento(documento);
-
-        if (usuario == null)
+        try
         {
-            return false;
+            return _repositorio.Eliminar(documento);
         }
-
-        return usuarios.Remove(usuario);
+        catch (SqliteException ex) when (ex.SqliteErrorCode == 19)
+        {
+            throw new InvalidOperationException(
+                "No se puede eliminar el usuario porque tiene préstamos relacionados.", ex);
+        }
     }
-
-    // ==========================================
-    // OBTENER TODOS LOS USUARIOS
-    // ==========================================
 
     public List<Usuario> ObtenerTodos()
     {
-        return new List<Usuario>(usuarios);
+        return _repositorio.ObtenerTodos();
     }
-
-    // ==========================================
-    // BUSCAR POR DOCUMENTO
-    // ==========================================
 
     public Usuario? BuscarPorDocumento(string documento)
     {
-        return usuarios.FirstOrDefault(
-            u => u.Documento.Equals(
-                documento,
-                StringComparison.OrdinalIgnoreCase
-            )
-        );
+        return _repositorio.BuscarPorDocumento(documento);
     }
-
-    // ==========================================
-    // BUSCAR POR NOMBRE
-    // ==========================================
 
     public List<Usuario> BuscarPorNombre(string nombre)
     {
-        return usuarios
-            .Where(u => u.Nombre.Contains(
-                nombre,
-                StringComparison.OrdinalIgnoreCase
-            ))
-            .ToList();
+        return _repositorio.BuscarPorNombre(nombre);
     }
-
-    // ==========================================
-    // ORDENAR POR NOMBRE
-    // ==========================================
 
     public List<Usuario> OrdenarPorNombre()
     {
-        return usuarios
-            .OrderBy(u => u.Nombre)
-            .ToList();
+        return _repositorio.OrdenarPorNombre();
     }
 
     public int ObtenerTotalUsuarios()
     {
-        return usuarios.Count;
+        return _repositorio.ObtenerTotal();
     }
 
     public int ContarUsuariosActivos()
     {
-        return usuarios.Count(u => u.Activo);
+        return _repositorio.ContarActivos();
     }
 
     public int ContarUsuariosInactivos()
     {
-        return usuarios.Count(u => !u.Activo);
+        return _repositorio.ContarInactivos();
     }
-
 }

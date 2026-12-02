@@ -1,140 +1,160 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 public class LibroService
 {
-    // Colección dinámica de libros.
-    private readonly List<Libro> libros = new List<Libro>();
+    private readonly ILibroRepository _repositorio;
 
-    // ==========================================
+    public LibroService(ILibroRepository repositorio)
+    {
+        _repositorio = repositorio;
+    }
+
     // AGREGAR LIBRO
-    // ==========================================
-
     public void AgregarLibro(Libro libro)
     {
         if (libro == null)
-        {
             throw new ArgumentNullException(nameof(libro));
-        }
 
-        bool existe = libros.Any(
-            l => l.Isbn.Equals(libro.Isbn, StringComparison.OrdinalIgnoreCase)
-        );
+        if (string.IsNullOrWhiteSpace(libro.Isbn))
+            throw new ArgumentException("El ISBN es obligatorio.");
 
-        if (existe)
+        if (string.IsNullOrWhiteSpace(libro.Titulo))
+            throw new ArgumentException("El título es obligatorio.");
+
+        if (libro.Anio <= 0)
+            throw new ArgumentException("El año debe ser válido.");
+
+        if (_repositorio.BuscarPorIsbn(libro.Isbn) != null)
         {
             throw new InvalidOperationException(
                 "Ya existe un libro registrado con ese ISBN."
             );
         }
 
-        libros.Add(libro);
-    }
-
-    // ==========================================
-    // ELIMINAR LIBRO POR ISBN
-    // ==========================================
-
-    public bool EliminarLibro(string isbn)
-    {
-        Libro? libro = BuscarPorIsbn(isbn);
-
-        if (libro == null)
+        try
         {
-            return false;
+            _repositorio.Agregar(libro);
         }
-
-        return libros.Remove(libro);
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+            when (ex.SqliteErrorCode == 19)
+        {
+            throw new InvalidOperationException(
+                "No se pudo registrar el libro porque incumple una restricción de la base de datos.",
+                ex
+            );
+        }
     }
 
-    // ==========================================
-    // OBTENER TODOS LOS LIBROS
-    // ==========================================
 
+    // ACTUALIZAR LIBRO
+    public bool ActualizarLibro(Libro libro)
+    {
+        if (libro == null)
+            throw new ArgumentNullException(nameof(libro));
+
+        if (string.IsNullOrWhiteSpace(libro.Isbn))
+            throw new ArgumentException("El ISBN es obligatorio.");
+
+        if (string.IsNullOrWhiteSpace(libro.Titulo))
+            throw new ArgumentException("El título es obligatorio.");
+
+        if (string.IsNullOrWhiteSpace(libro.Autor))
+            throw new ArgumentException("El autor es obligatorio.");
+
+        if (string.IsNullOrWhiteSpace(libro.Categoria))
+            throw new ArgumentException("La categoría es obligatoria.");
+
+        if (libro.Anio <= 0)
+            throw new ArgumentException("El año debe ser válido.");
+
+        if (_repositorio.BuscarPorIsbn(libro.Isbn) == null)
+            return false;
+
+        try
+        {
+            return _repositorio.Actualizar(libro);
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+            when (ex.SqliteErrorCode == 19)
+        {
+            throw new InvalidOperationException(
+                "No se pudo actualizar el libro por una restricción de la base de datos.",
+                ex
+            );
+        }
+    }
+
+
+    // ELIMINAR LIBRO
+    
+// ELIMINAR LIBRO
+public bool EliminarLibro(string isbn)
+{
+    try
+    {
+        return _repositorio.Eliminar(isbn);
+    }
+    catch (Microsoft.Data.Sqlite.SqliteException ex)
+        when (ex.SqliteErrorCode == 19)
+    {
+        throw new InvalidOperationException(
+            "No se puede eliminar el libro porque tiene préstamos asociados. Se conserva el historial.",
+            ex);
+    }
+}
+
+
+    // OBTENER TODOS
     public List<Libro> ObtenerTodos()
     {
-        return new List<Libro>(libros);
+        return _repositorio.ObtenerTodos();
     }
 
-    // ==========================================
     // BUSCAR POR ISBN
-    // ==========================================
-
     public Libro? BuscarPorIsbn(string isbn)
     {
-        return libros.FirstOrDefault(
-            l => l.Isbn.Equals(isbn, StringComparison.OrdinalIgnoreCase)
-        );
+        return _repositorio.BuscarPorIsbn(isbn);
     }
 
-    // ==========================================
     // BUSCAR POR TITULO
-    // ==========================================
-
     public List<Libro> BuscarPorTitulo(string titulo)
     {
-        return libros
-            .Where(l => l.Titulo.Contains(
-                titulo,
-                StringComparison.OrdinalIgnoreCase))
-            .ToList();
+        return _repositorio.BuscarPorTitulo(titulo);
     }
 
-    // ==========================================
     // BUSCAR POR AUTOR
-    // ==========================================
-
     public List<Libro> BuscarPorAutor(string autor)
     {
-        return libros
-            .Where(l => l.Autor.Contains(
-                autor,
-                StringComparison.OrdinalIgnoreCase))
-            .ToList();
+        return _repositorio.BuscarPorAutor(autor);
     }
 
-    // ==========================================
     // ORDENAR POR TITULO
-    // ==========================================
-
     public List<Libro> OrdenarPorTitulo()
     {
-        return libros
-            .OrderBy(l => l.Titulo)
-            .ToList();
+        return _repositorio.OrdenarPorTitulo();
     }
 
-    // ==========================================
     // ORDENAR POR AÑO
-    // ==========================================
-
     public List<Libro> OrdenarPorAnio()
     {
-        return libros
-            .OrderBy(l => l.Anio)
-            .ToList();
+        return _repositorio.OrdenarPorAnio();
     }
-        // ==========================================
-    // ESTADÍSTICAS (KPIs)
-    // ==========================================
 
-    // Obtener la cantidad total de libros registrados.
+    // ESTADISTICAS
     public int ObtenerTotalLibros()
     {
-        return libros.Count;
+        return _repositorio.ObtenerTotal();
     }
 
-    // Contar los libros disponibles.
     public int ContarLibrosDisponibles()
     {
-        return libros.Count(l => l.Disponible);
+        return _repositorio.ContarDisponibles();
     }
 
-    // Contar los libros que están prestados.
     public int ContarLibrosPrestados()
     {
-        return libros.Count(l => !l.Disponible);
+        return _repositorio.ContarPrestados();
     }
 }
